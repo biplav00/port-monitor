@@ -83,3 +83,26 @@ jobs:
             packaging/dist/Port Monitor.pkg
           draft: false
           prerelease: false
+
+      # The public biplav00/releases keeps only the newest version of each app.
+      # Secret: RELEASES_TOKEN (fine-grained, contents: write on biplav00/releases only).
+      - name: Publish in the public releases repo
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_REPO: biplav00/releases
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "::error::Secret RELEASES_TOKEN is missing"; exit 1; }
+          FILE=Port-Monitor-${VERSION#v}.dmg
+          cp "packaging/dist/Port Monitor.dmg" "$FILE"
+          title="Port Monitor ${VERSION#v}"
+          if ! gh release view port-monitor >/dev/null 2>&1; then
+            gh release create port-monitor "$FILE" --latest=false --title "$title" --notes "Latest build of Port Monitor."
+            exit 0
+          fi
+          # The new file goes up before the old one is removed, so there is always one to download.
+          gh release upload port-monitor "$FILE" --clobber
+          gh release edit port-monitor --title "$title"
+          gh release view port-monitor --json assets -q '.assets[].name' | while read -r old; do
+            [ "$old" = "$FILE" ] || gh release delete-asset port-monitor "$old" --yes
+          done
